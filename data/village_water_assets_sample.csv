@@ -1,0 +1,22 @@
+record_type,asset_id,asset_type,geometry_wkt,survey_method,accuracy_m,surveyed_at,surveyed_by,material,diameter_mm,install_year,condition,edge_id,from_asset,to_asset,length_m,pipeline_asset
+asset,W-S01,source,POINT(79.4 13.6),cors_rtk,0.03,2026-08-12,survey_team_a,RCC,,2016,good,,,,,
+asset,W-P01,pump,POINT(79.4008 13.6004),cors_rtk,0.04,2026-08-12,survey_team_a,steel,100,2018,good,,,,,
+asset,W-T01,tank,POINT(79.402 13.6012),dgps,0.45,2026-08-13,survey_team_a,RCC,,2017,fair,,,,,
+asset,W-V01,valve,POINT(79.4032 13.601),cors_rtk,0.05,2026-08-13,survey_team_a,cast_iron,100,2018,good,,,,,
+asset,W-V02,valve,POINT(79.4044 13.6006),handheld_gps,0.8,2026-08-14,survey_team_b,cast_iron,80,2019,fair,,,,,
+asset,W-V03,valve,POINT(79.404403 13.600603),handheld_gps,0.9,2026-08-14,survey_team_b,cast_iron,80,2019,fair,,,,,
+asset,W-M01,meter,POINT(79.4056 13.6002),dgps,0.5,2026-08-14,survey_team_b,brass,25,2022,good,,,,,
+asset,W-M02,meter,POINT(79.404 13.6024),digitized_from_map,5.0,2026-08-15,desk_review,,,,,,,,,
+asset,W-L01,pipeline,"LINESTRING(79.4 13.6, 79.400400 13.600230, 79.4008 13.6004)",cors_rtk,0.05,2026-08-12,survey_team_a,steel,100,2018,good,,,,,
+asset,W-L02,pipeline,"LINESTRING(79.4008 13.6004, 79.401400 13.600830, 79.402 13.6012)",cors_rtk,0.05,2026-08-12,survey_team_a,steel,100,2018,good,,,,,
+asset,W-L03,pipeline,"LINESTRING(79.402 13.6012, 79.402600 13.601130, 79.4032 13.601)",dgps,0.5,2026-08-13,survey_team_a,cast_iron,100,2018,good,,,,,
+asset,W-L04,pipeline,"LINESTRING(79.4032 13.601, 79.403800 13.600830, 79.4044 13.6006)",handheld_gps,0.9,2026-08-14,survey_team_b,cast_iron,80,2019,fair,,,,,
+asset,W-L05,pipeline,"LINESTRING(79.4044 13.6006, 79.405000 13.600430, 79.4056 13.6002)",handheld_gps,3.5,2019-03-20,survey_team_old,PVC,63,2015,poor,,,,,
+asset,W-L06,pipeline,"LINESTRING(79.4032 13.601, 79.403600 13.601730, 79.404 13.6024)",dgps,0.6,2026-08-15,survey_team_b,PVC,50,2020,good,,,,,
+edge,,,,,,,,,,,,E01,W-S01,W-P01,97.4,W-L01
+edge,,,,,,,,,,,,E02,W-P01,W-T01,157.4,W-L02
+edge,,,,,,,,,,,,E03,W-T01,W-V01,131.7,W-L03
+edge,,,,,,,,,,,,E04,W-V01,W-V02,137.3,W-L04
+edge,,,,,,,,,,,,E05,W-V02,W-M01,137.3,W-L05
+edge,,,,,,,,,,,,E06,W-V01,W-M02,178.1,W-L06
+edge,,,,,,,,,,,,E07,W-V03,W-V09,,

@@ -1,0 +1,22 @@
+services:
+  db:
+    image: postgis/postgis:16-3.4
+    platform: linux/amd64
+    environment: {POSTGRES_USER: cors, POSTGRES_PASSWORD: cors, POSTGRES_DB: cors}
+    ports: ["5432:5432"]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/migrations:/docker-entrypoint-initdb.d   # runs *.sql on first start
+    healthcheck: {test: ["CMD-SHELL", "pg_isready -U cors"], interval: 5s, retries: 10}
+  api:
+    build: {context: ., dockerfile: backend/Dockerfile}
+    environment:
+      DATABASE_URL: "postgresql://cors:cors@db:5432/cors"
+      # Local-only defaults. On Render/anywhere public, set your own AUTH_SECRET and ADMIN_PASSWORD.
+      AUTH_SECRET: "${AUTH_SECRET:-local-dev-secret-change-me-0123456789abcdef}"
+      ADMIN_USERNAME: "${ADMIN_USERNAME:-admin}"
+      ADMIN_PASSWORD: "${ADMIN_PASSWORD:-local-dev-password-1}"
+      COOKIE_SECURE: "0"
+    ports: ["8000:8000"]
+    depends_on: {db: {condition: service_healthy}}
+volumes: {pgdata: {}}
