@@ -1,6 +1,8 @@
 """Parse CSV / GeoJSON into normalized asset and edge dicts."""
 from __future__ import annotations
-import csv, io, re
+import csv, io, re, math
+from shapely.geometry import shape
+from shapely.validation import explain_validity
 from datetime import date
 
 ASSET_TYPES = {"pipeline", "valve", "tank", "source", "pump", "meter"}
@@ -24,6 +26,62 @@ def _date(v):
 def _txt(v):
     return None if v is None or str(v).strip() == "" else str(v).strip()
 
+def validate_geometry(asset_type: str, geometry: dict) -> dict:
+    """WGS84, 2D only. Single-part MultiPolygon is unwrapped without losing area.
+
+    Disconnected MultiPolygons are rejected: the tank model stores one Polygon,
+    so selecting only one part or drawing a hull would silently change the survey.
+    """
+    if not isinstance(geometry, dict):
+        raise ValueError("asset geometry must be a GeoJSON object")
+    kind = geometry.get("type")
+    coords = geometry.get("coordinates")
+    if kind == "MultiPolygon":
+        if asset_type != "tank" or not isinstance(coords, list) or len(coords) != 1:
+            raise ValueError("Only single-part tank MultiPolygons are supported; split disconnected parts into separate tanks")
+        kind, coords = "Polygon", coords[0]
+    allowed = {"LineString"} if asset_type == "pipeline" else ({"Point", "Polygon"} if asset_type == "tank" else {"Point"})
+    if kind not in allowed:
+        raise ValueError(f"{asset_type} cannot have {kind} geometry")
+
+    def position(c):
+        if not isinstance(c, (list, tuple)) or len(c) != 2:
+            raise ValueError("Coordinates must be [longitude, latitude], without altitude")
+        if any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) for v in c):
+            raise ValueError("Coordinates must be finite numbers")
+        if not (-180 <= c[0] <= 180 and -90 <= c[1] <= 90):
+            raise ValueError("Coordinates must be WGS84 longitude/latitude")
+        return [float(c[0]), float(c[1])]
+
+    if kind == "Point":
+        coords = position(coords)
+    elif kind == "LineString":
+        if not isinstance(coords, (list, tuple)) or len(coords) < 2:
+            raise ValueError("Pipeline needs at least two vertices")
+        coords = [position(c) for c in coords]
+        if len({tuple(c) for c in coords}) < 2:
+            raise ValueError("Pipeline needs two distinct vertices")
+    else:
+        if not isinstance(coords, (list, tuple)) or not coords:
+            raise ValueError("Tank Polygon needs an exterior ring")
+        rings = []
+        for ring in coords:
+            if not isinstance(ring, (list, tuple)) or len(ring) < 4:
+                raise ValueError("Polygon ring needs three corners plus the closing corner")
+            ring = [position(c) for c in ring]
+            if ring[0] != ring[-1]:
+                raise ValueError("Polygon rings must be explicitly closed")
+            if len({tuple(c) for c in ring[:-1]}) < 3:
+                raise ValueError("Polygon needs three distinct corners")
+            rings.append(ring)
+        coords = rings
+    normalized = {"type": kind, "coordinates": coords}
+    geom = shape(normalized)
+    if geom.is_empty or not geom.is_valid or (kind == "Polygon" and geom.area <= 0):
+        raise ValueError("Invalid geometry: " + explain_validity(geom))
+    return normalized
+
+
 def normalize_asset(r: dict, geometry: dict) -> dict:
     t = (_txt(r.get("asset_type")) or "").lower()
     if t not in ASSET_TYPES:
@@ -33,8 +91,7 @@ def normalize_asset(r: dict, geometry: dict) -> dict:
         raise ValueError(f"asset {r.get('asset_id')}: bad survey_method {sm!r}")
     if not _txt(r.get("asset_id")):
         raise ValueError("asset without asset_id")
-    if (t == "pipeline") != (geometry["type"] == "LineString"):
-        raise ValueError(f"asset {r['asset_id']}: {t} cannot have {geometry['type']} geometry")
+    geometry = validate_geometry(t, geometry)
     return {
         "asset_id": _txt(r["asset_id"]), "asset_type": t, "geometry": geometry, "survey_method": sm,
         "accuracy_m": _num(r.get("accuracy_m"), float), "surveyed_at": _date(r.get("surveyed_at")),
@@ -61,6 +118,13 @@ def parse_csv(text: str):
 
 def parse_geojson(obj: dict):
     """FeatureCollection (properties = asset fields) plus optional top-level 'edges' list."""
+    if not isinstance(obj, dict) or obj.get("type") != "FeatureCollection" or not isinstance(obj.get("features"), list):
+        raise ValueError("Expected a GeoJSON FeatureCollection with a features list")
+    if obj.get("crs"):
+        raise ValueError("Reproject to WGS84 longitude/latitude and omit legacy crs before import")
+    for f in obj["features"]:
+        if not isinstance(f, dict) or f.get("type") != "Feature" or not isinstance(f.get("properties"), dict):
+            raise ValueError("Each feature needs a properties object and Feature type")
     assets = [normalize_asset({**f.get("properties", {}), "asset_id": f.get("properties", {}).get("asset_id") or f.get("id")},
                               f["geometry"]) for f in obj.get("features", [])]
     edges = [normalize_edge(e) for e in obj.get("edges", [])]

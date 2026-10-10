@@ -41,7 +41,9 @@ class MemoryStore:
     def clear(self): self.assets.clear(); self.edges.clear()
 
 def _coords(g):
-    return [g["coordinates"]] if g["type"] == "Point" else g["coordinates"]
+    if g["type"] == "Point": return [g["coordinates"]]
+    if g["type"] == "Polygon": return [c for ring in g["coordinates"] for c in ring]
+    return g["coordinates"]
 
 class PostgisStore:
     def __init__(self, dsn: str):

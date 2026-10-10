@@ -4,12 +4,13 @@ Rules (codes written into quality_flag, comma separated; 'ok' if none):
   missing_attributes  required attribute blank for the asset type
   survey_old          surveyed_at older than MAX_SURVEY_AGE_YEARS (or missing)
   low_accuracy        accuracy_m worse than MAX_ACCURACY_M (or missing)
-  duplicate_point     same-type point within DUPLICATE_RADIUS_M of another asset
+  duplicate_point     same-type Point/Polygon centroid within DUPLICATE_RADIUS_M of another asset
   dangling_edge       (edges) from/to asset or pipeline_asset does not exist
 Thresholds are starting values, not validated.
 """
 from __future__ import annotations
 import math
+from shapely.geometry import shape
 from datetime import date
 
 MAX_SURVEY_AGE_YEARS = 3
@@ -53,11 +54,14 @@ def check_assets(assets: list[dict], today: date | None = None) -> dict[str, lis
         acc = a.get("accuracy_m")
         if _blank(acc) or float(acc) > MAX_ACCURACY_M:
             f.append("low_accuracy")
-    pts = [a for a in assets if a["geometry"]["type"] == "Point"]
+    # Keep pipelines excluded, as before. Polygon centroid respects holes and is
+    # independent of ring start/order. Distance remains in metres via haversine.
+    pts = [a for a in assets if a["geometry"]["type"] in ("Point", "Polygon")]
+    centers = {a["asset_id"]: list(shape(a["geometry"]).centroid.coords)[0] for a in pts}
     for i, a in enumerate(pts):
         for b in pts[i + 1:]:
             if a["asset_type"] == b["asset_type"] and haversine_m(
-                    a["geometry"]["coordinates"], b["geometry"]["coordinates"]) <= DUPLICATE_RADIUS_M:
+                    centers[a["asset_id"]], centers[b["asset_id"]]) <= DUPLICATE_RADIUS_M:
                 for x in (a, b):
                     if "duplicate_point" not in flags[x["asset_id"]]:
                         flags[x["asset_id"]].append("duplicate_point")
