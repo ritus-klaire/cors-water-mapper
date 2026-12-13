@@ -19,14 +19,14 @@ P = [
  ("W-V02","valve",(79.4044,13.6006),"handheld_gps",0.80,"2026-08-14","survey_team_b","cast_iron",80,2019,"fair"),
  ("W-V03","valve",(79.404403,13.600603),"handheld_gps",0.90,"2026-08-14","survey_team_b","cast_iron",80,2019,"fair"),
  ("W-M01","meter",(79.4056,13.6002),"dgps",0.50,"2026-08-14","survey_team_b","brass",25,2022,"good"),
- ("W-M02","meter",(79.4040,13.6024),"digitized_from_map",5.0,"2026-08-15","desk_review",None,None,None,None),
+ ("W-M02","meter",(79.4040,13.6024),"digitized_from_map",12.0,"2026-08-15","desk_review",None,None,None,None),
 ]
 L = [  # lines: id, from, to, method, acc, date, by, material, dia, year, cond
  ("W-L01","W-S01","W-P01","cors_rtk",0.05,"2026-08-12","survey_team_a","steel",100,2018,"good"),
  ("W-L02","W-P01","W-T01","cors_rtk",0.05,"2026-08-12","survey_team_a","steel",100,2018,"good"),
  ("W-L03","W-T01","W-V01","dgps",0.50,"2026-08-13","survey_team_a","cast_iron",100,2018,"good"),
  ("W-L04","W-V01","W-V02","handheld_gps",0.90,"2026-08-14","survey_team_b","cast_iron",80,2019,"fair"),
- ("W-L05","W-V02","W-M01","handheld_gps",3.5,"2019-03-20","survey_team_old","PVC",63,2015,"poor"),
+ ("W-L05","W-V02","W-M01","handheld_gps",12.0,"2019-03-20","survey_team_old","PVC",63,2015,"poor"),
  ("W-L06","W-V01","W-M02","dgps",0.60,"2026-08-15","survey_team_b","PVC",50,2020,"good"),
 ]
 pts = {p[0]: p[2] for p in P}

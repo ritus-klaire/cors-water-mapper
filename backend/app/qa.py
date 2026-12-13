@@ -7,6 +7,8 @@ Rules (codes written into quality_flag, comma separated; 'ok' if none):
   duplicate_point     same-type Point/Polygon centroid within DUPLICATE_RADIUS_M of another asset
   dangling_edge       (edges) from/to asset or pipeline_asset does not exist
 Thresholds are starting values, not validated.
+MAX_ACCURACY_M is 10 m because field records come from repeated phone GPS readings,
+not a survey receiver: below 10 m the flag would fire on almost every phone capture.
 """
 from __future__ import annotations
 import math
@@ -14,7 +16,7 @@ from shapely.geometry import shape
 from datetime import date
 
 MAX_SURVEY_AGE_YEARS = 3
-MAX_ACCURACY_M = 1.0
+MAX_ACCURACY_M = 10.0
 DUPLICATE_RADIUS_M = 1.0
 REQUIRED = {
     "pipeline": ("material", "diameter_mm", "install_year", "condition"),

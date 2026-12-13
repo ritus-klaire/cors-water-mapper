@@ -93,12 +93,22 @@ def summary(asset_type: str | None = None, flagged: bool | None = None,
             for part in str(r["quality_flag"]).replace(";", ",").split(","):
                 part = part.strip()
                 if part: by_flag[part] = by_flag.get(part, 0) + 1
+    bands = {"green": 0, "amber": 0, "red": 0, "unknown": 0}
+    for r in rows:
+        a = r.get("accuracy_m")
+        if a is None: bands["unknown"] += 1
+        elif a <= 5: bands["green"] += 1
+        elif a <= 15: bands["amber"] += 1
+        else: bands["red"] += 1
+    counts = [r["n_readings"] for r in rows if r.get("n_readings") is not None]
     ids = {r["asset_id"] for r in rows}
     edges = [e for e in store.all_edges() if e.get("from_asset") in ids and e.get("to_asset") in ids]
     return {"assets": len(rows), "flagged": flagged_n, "pct_flagged": round(100 * flagged_n / len(rows), 1) if rows else 0,
             "by_type": count("asset_type"), "by_survey_method": count("survey_method"), "by_condition": count("condition"),
             "by_flag": by_flag,
             "accuracy_m": {"n": len(acc), "mean": round(sum(acc)/len(acc), 3) if acc else None, "max": max(acc) if acc else None},
+            "accuracy_bands": bands,
+            "readings": {"assets_with_readings": len(counts), "total": sum(counts)},
             "pipeline_edges": len(edges), "pipeline_length_m": round(sum(e.get("length_m") or 0 for e in edges), 1)}
 
 @app.get("/assets/{asset_id}", dependencies=VIEW)

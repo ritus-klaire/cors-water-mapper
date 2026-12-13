@@ -8,21 +8,21 @@ PostGIS + FastAPI + Leaflet, with a QA engine that auto-flags weak records.
 
 ## What's inside
 - `db/migrations/001_init.sql` - PostGIS schema: `assets`, `network_edges` (your data model, plus `pipeline_asset` on edges)
-- `backend/app/qa.py` - the 5 QA rules as pure Python (thresholds at the top: 3 years, 1 m, 1 m duplicate radius)
+- `backend/app/qa.py` - the 5 QA rules as pure Python (thresholds at the top: 3 years, 10 m, 1 m duplicate radius)
 - `backend/app/ingest.py` - CSV and GeoJSON parsing/validation
 - `backend/app/store.py` - PostGIS store, plus an in-memory store for tests/no-DB demos
 - `backend/app/main.py` - FastAPI app; serves the map at `/`
 - `frontend/index.html` - Leaflet map, red = flagged, green = clean, click for details
 - `frontend/field.html` + `frontend/static/` - mobile field recorder with IndexedDB outbox
 - `frontend/manifest.webmanifest`, `frontend/sw.js` - install manifest + offline field shell
-- `db/migrations/002_notes.sql` - persists field notes on existing databases
+- `db/migrations/002_notes.sql` - persists field notes on existing databases; `004`-`006` are the tank-polygon, repeated-reading and survey-method upgrades
 - `data/village_water_assets_sample.csv` - 14 assets + 7 edges, 4 planted flaws; `scripts/make_sample.py` regenerates it
 - `tests/test_qa.py` - checks the QA engine and API flag the planted flaws
 
 ## Run locally (Docker)
 ```
 docker compose up --build          # PostGIS on :5432 (schema auto-applied), API on :8000
-python scripts/load_sample.py      # needs: pip install httpx; asks for the admin login (local default: admin / local-dev-password-1)
+python scripts/load_sample.py      # asks for the admin login (local default: admin / local-dev-password-1)
 open http://localhost:8000         # map; /field for recorder; /docs for the API
 ```
 No Docker? Run the API with the in-memory store (data resets on restart):
@@ -69,12 +69,13 @@ Add the same three variables (`AUTH_SECRET`, `ADMIN_USERNAME`, `ADMIN_PASSWORD`)
 - `GET /qa/report` recomputes all flags and returns the report. QA also runs automatically after every ingest.
 
 ## QA rules (`quality_flag` = `ok` or comma-separated codes)
-`missing_attributes`, `survey_old` (>3 yrs), `low_accuracy` (>1 m), `duplicate_point` (same type within 1 m), `dangling_edge`.
+`missing_attributes`, `survey_old` (>3 yrs), `low_accuracy` (>10 m, or missing), `duplicate_point` (same type within 1 m), `dangling_edge`.
+`low_accuracy` starts at 10 m because field positions come from repeated phone GPS readings, not a survey receiver; a 1 m limit flagged almost every phone capture.
 Thresholds are starting values, not validated; tune them in `qa.py`.
 
 ## Free tools and hosting (checked October 3, 2026)
 Local Docker + PostGIS + FastAPI + this PWA require no paid service. No service was deployed, account created or spending committed in this build.
-- **Database:** Supabase is a possible hosted PostGIS route; verify its current free plan and enable the PostGIS extension before choosing it. Run both migrations and set `DATABASE_URL`. This option has not been tested here.
+- **Database:** Supabase is a possible hosted PostGIS route; verify its current free plan and enable the PostGIS extension before choosing it. Run every migration in `db/migrations` and set `DATABASE_URL`. This option has not been tested here.
 - **API + PWA:** Serve the entire app on one HTTPS origin. Render has free web services but spins them down after 15 idle minutes; waking can take about a minute. Free web services are not for production. Use a persistent external database, never the in-memory preview store. Source: https://render.com/docs/free
 - **Railway:** Current Free plan has $1/month credit, not unlimited hosting. Hobby is paid ($5/month). Do not assume continuous uptime without checking usage and limits. Source: https://docs.railway.com/reference/pricing/plans
 - **Separate static hosting:** The existing map supports an API URL query parameter. The new PWA uses same-origin API calls and routes; deploy together for now. Netlify/Vercel need a proxy/rewrite for `/ingest/*`, `/assets*`, `/qa/*`, `/field`, `/sw.js` and `/manifest.webmanifest` before this PWA works there. Not configured or tested.
@@ -97,8 +98,8 @@ Local Docker + PostGIS + FastAPI + this PWA require no paid service. No service 
 ## Install and use the field PWA
 1. Start locally as above. Desktop localhost is a secure context; a phone opening `http://<laptop-IP>:8000` is **not**. On a real Android phone, serve the app over HTTPS (or use an HTTPS development tunnel you control). Location and service workers require a secure context.
 2. Open `/field` online once. Wait for the page to load and the service worker to take control. Chrome on Android: menu > Add to home screen / Install app. An Install app button appears when the browser offers it. Actual installation prompts depend on the browser; the install action was not tested on a physical phone.
-3. Select asset type, enter surveyed-by, allow location permission, and capture GPS. A point uses the latest fix; a pipeline captures two or more distinct vertices in sequence. Coordinate order sent to GeoJSON is longitude, latitude.
-4. Accuracy is read-only device-reported metres. For a pipeline it is the worst accuracy among the vertices. Method is `handheld_gps`; the form cannot label phone measurements `cors_rtk` or `dgps`. Actual hardware integration is deferred.
+3. Select asset type, enter surveyed-by, allow location permission, and capture GPS. A point capture records about one fix per second for 60 s and stores the median position; each pipeline vertex records for 20 s, and a pipeline needs two or more vertices. The screen shows a live counter and every reading; nothing is dropped for poor accuracy. Coordinate order sent to GeoJSON is longitude, latitude.
+4. Only the summary is stored per position: median position, reading count and spread. Stored accuracy is the larger of the median device accuracy and twice the spread; for a pipeline it is the worst vertex. Survey method is chosen from five values: Phone GPS (`handheld_gps`), Handheld GPS (`gnss_handheld`), GNSS receiver (`gnss_rtk`), Digitized from map (`digitized_from_map`) and Open source dataset (`open_source_dataset`). Map-tapped tank corners are always `digitized_from_map` and the method field is locked while they are recorded. Choosing `digitized_from_map` or `open_source_dataset` shows a Source note field for the platform and date, e.g. "Bhuvan 2026-11-20". `cors_rtk` and `dgps` remain valid stored values for imports and still appear in the counts, but the recorder does not offer them. Positions are labelled "phone GPS reading" and no CORS or cm-level accuracy is claimed. Actual hardware integration is deferred.
 5. Fill any known attributes and notes. Empty values stay empty for QA. Save writes to IndexedDB first; successful local persistence is required before the form clears. Field IDs use `F-<UUID>` to avoid collisions with sample/import IDs.
 6. When online, foreground sync runs automatically on save, page open and the online event. Use Sync now to retry (including after a sleeping hosting service wakes). Successful acknowledgement removes the item. Server errors stay visible; network errors preserve the queue. Repeated uploads use the same ID and the existing server upsert avoids duplicate rows.
 7. Test offline: open online once, turn off network, reload `/field`, capture and save, reload again to see the pending row, then restore network and sync. GPS availability without network varies by device and environment.
@@ -107,16 +108,20 @@ Local Docker + PostGIS + FastAPI + this PWA require no paid service. No service 
 Only the field shell works offline. The Leaflet/CDN map and online basemap are not cached. There is no reliable background sync after closing the app; reopen it to upload. Unsaved form entries and unsaved GPS vertices are not preserved after a reload. A saved queue item contains the completed geometry and attributes.
 
 ### Database upgrade
-Fresh Docker volumes apply both SQL files. Existing volumes do not rerun initialization scripts. Apply the notes migration explicitly before using this version:
+Fresh Docker volumes apply every `*.sql` file in `db/migrations` in filename order. Existing volumes do not rerun initialization scripts, so apply new migrations explicitly before using a version that needs them:
 ```
-docker compose exec -T db psql -U cors -d cors < db/migrations/002_notes.sql
+docker compose exec -T db psql -U cors -d cors < db/migrations/005_repeated_readings.sql
+docker compose exec -T db psql -U cors -d cors < db/migrations/006_survey_methods.sql
 ```
+`005_repeated_readings.sql` adds the optional `n_readings` and `spread_m` summary columns (additive and idempotent; existing rows keep NULL).
+`006_survey_methods.sql` adds the optional `source_note` column and widens the `survey_method` check to the three new values (`gnss_handheld`, `gnss_rtk`, `open_source_dataset`). Without it, a record saved with one of those values is rejected by the database. It is idempotent.
+The app also applies both migrations' column and constraint changes itself on first use, like the users table, so an un-migrated database does not break the map or the recorder. Run 006 by hand anyway if you want the schema change auditable before deploying.
 For Supabase, run `002_notes.sql` in the SQL editor. Notes are an additive field; original ASSETS fields are unchanged. QA flags remain server-derived.
 
 ### Tests
 ```
-python -m pytest -q                     # API/QA/PWA/auth tests (login, roles, tokens, every route needs login)
-node --test tests/queue.test.cjs        # 5 queue unit tests, Node 18+
+python -m pytest -q                     # API/QA/PWA/auth/repeated-reading tests (login, roles, tokens, every route needs login)
+node --test tests/queue.test.cjs tests/tank-geometry.test.cjs tests/gps-perimeter.test.cjs tests/repeated-readings.test.cjs
 pip install playwright
 python scripts/smoke_pwa.py            # installed Chrome at /usr/bin/google-chrome
 python scripts/smoke_auth.py           # login screens + offline record survives an expired login
@@ -130,6 +135,17 @@ Bump the shell cache version in `sw.js` whenever cached UI files change. Close a
 Completed: data model + synthetic sample, backend/map/QA skeleton, phone field form, point and pipeline capture, manifest/icons/offline shell, persistent retryable outbox, note storage migration, automated browser offline tests.
 Done in v0.3: login + roles + offline-safe sync. Next before orientation: physical Android install/GPS/offline trial; live PostGIS/Docker run + notes migration check; region and asset-type filter UI + analysis panel; scoped QA/performance work and a load test; end-to-end demo rehearsal. The map currently has no filter controls, despite API filtering support.
 CORS data access and government map PDF digitisation are deliberately deferred until after orientation. Orientation date currently supplied by the project owner: October 25, 2026. Keep prototype completion before that date; this repo alone is not the completed prototype.
+
+## Repeated phone GPS readings (Dec 2026)
+Phone GPS is not a survey instrument, so the field recorder now repeats each reading and discloses the result instead of claiming accuracy:
+
+- **Point capture:** about one fix per second for 60 s, with a visible counter and the list of readings. The stored position is the median of those fixes.
+- **Pipeline vertex:** the same repeated capture, 20 s per vertex. There is no single-fix ("quick vertex") option.
+- **Nothing is thrown away for poor accuracy.** Every reading is kept and listed; the summary records how many readings there were and how far they spread.
+- **Stored per position:** median position, `n_readings`, `spread_m`. `accuracy_m = max(median device accuracy, 2 x spread)`. The readings themselves are not uploaded.
+- **Map colour follows accuracy:** green up to 5 m, amber 5-15 m, red over 15 m, grey when accuracy is unknown (map-digitised corners). QA flags are shown as an `!` icon, never as the colour.
+- **QA:** `low_accuracy` starts at 10 m. Walked GPS paths keep their own behaviour (no extra capture per vertex) and store no reading summary, which is why those rows show `n_readings` as missing.
+- Repeated readings reduce random scatter; they do not correct systematic GPS error, and they are not CORS/RTK. Validate against a known mark before claiming anything better than the reported figure.
 
 ## Map filters + analysis panel (Oct 4)
 Open `/`. Filters: asset type, survey method, condition, quality (flagged/clean), region. "Region" = whole village or the current map view (pan/zoom and the panel updates). A named village/ward column is not in the data model yet; add one when real data has it.

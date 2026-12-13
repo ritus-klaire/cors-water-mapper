@@ -59,6 +59,7 @@ try:
  with sync_playwright() as p:
     browser=p.chromium.launch(executable_path=os.environ.get('CHROME_PATH','/usr/bin/google-chrome'),headless=True,args=['--no-sandbox'])
     ctx=browser.new_context(viewport={'width':390,'height':844});ctx.add_init_script("("+GPS+")()")
+    ctx.add_init_script("window.CORS_CAPTURE_SECONDS={point:1,vertex:1}")
     tile_requests=[];ctx.route('https://tile.openstreetmap.org/**',lambda r:(tile_requests.append(r.request.url),r.abort()))
     page=ctx.new_page();errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
     if REAL_API:
@@ -112,15 +113,23 @@ try:
     for f in points:page.evaluate('(f)=>emitFix(...f)',f)
     page.click('#close-polygon');page.click('#undo-corner');assert page.evaluate('fixes.length')==3
     assert not page.evaluate('polygonClosed');page.click('#clear-location');assert page.evaluate('fixes.length')==0
-    page.click('#capture');page.evaluate('() => {window.staleCallback=gpsPending;}');page.click('#clear-location')
+    page.click('#capture');page.evaluate('() => {window.staleCallback=gpsWatch;}');page.click('#clear-location')
     page.evaluate('staleCallback({coords:{longitude:79.4,latitude:13.6,accuracy:1},timestamp:Date.now()})');assert page.evaluate('fixes.length')==0
     # Reject a crossing boundary without silently saving an open pipeline as a closed area.
     page.click('#record-perimeter')
     for f in [points[0],points[2],points[3],points[1]]:page.evaluate('(f)=>emitFix(...f)',f)
     page.click('#close-polygon');assert 'crosses' in page.inner_text('#polygon-status');assert not page.evaluate('polygonClosed')
     page.click('#clear-location')
-    # Point and manual pipeline capture regression.
-    page.select_option('#asset_type','valve');page.click('#capture');page.evaluate('(f)=>emitFix(...f)',points[0]);assert page.evaluate('fixes.length')==1
+    # Point capture is a repeated-reading session: every fix counts, the median is stored.
+    page.select_option('#asset_type','valve');page.click('#capture')
+    assert page.evaluate('document.getElementById("capture-status").hidden') is False
+    for f in [points[0],[79.40004,13.60002,3],[79.39996,13.59998,4],[79.40001,13.60001,2]]:page.evaluate('(f)=>emitFix(...f)',f)
+    assert page.evaluate('document.getElementById("capture-count").textContent')=='4'
+    page.wait_for_function('fixes.length === 1')
+    summary=page.evaluate('fixes[0]')
+    assert summary['n']==4 and summary['spread_m']>0
+    assert abs(summary['accuracy']-max(summary['device_accuracy'],2*summary['spread_m']))<1e-9
+    assert 'phone GPS reading' in page.inner_text('#vertices')
     page.click('#save');page.wait_for_function('document.getElementById("count").textContent==="0"')
     # Separate tap-corners fallback remains digitized, unknown accuracy.
     page.select_option('#asset_type','tank');page.select_option('#tank_geometry','polygon')

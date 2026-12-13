@@ -6,7 +6,8 @@ from shapely.validation import explain_validity
 from datetime import date
 
 ASSET_TYPES = {"pipeline", "valve", "tank", "source", "pump", "meter"}
-METHODS = {"cors_rtk", "dgps", "handheld_gps", "digitized_from_map"}
+METHODS = {"cors_rtk", "dgps", "handheld_gps", "digitized_from_map",
+           "gnss_handheld", "gnss_rtk", "open_source_dataset"}
 
 def parse_wkt(wkt: str) -> dict:
     m = re.match(r"\s*(POINT|LINESTRING)\s*\((.*)\)\s*$", wkt, re.I)
@@ -25,6 +26,30 @@ def _date(v):
 
 def _txt(v):
     return None if v is None or str(v).strip() == "" else str(v).strip()
+
+def _count(v):
+    """Optional whole number of readings behind a position (repeated-reading summary)."""
+    try:
+        n = _num(v, float)
+    except (TypeError, ValueError):
+        raise ValueError("n_readings must be a whole number of readings, 1 or more")
+    if n is None:
+        return None
+    if not math.isfinite(n) or n < 1 or n != int(n):
+        raise ValueError("n_readings must be a whole number of readings, 1 or more")
+    return int(n)
+
+def _metres(v):
+    """Optional non-negative distance in metres (spread of a repeated-reading capture)."""
+    try:
+        x = _num(v, float)
+    except (TypeError, ValueError):
+        raise ValueError("spread_m must be a finite number of metres, 0 or more")
+    if x is None:
+        return None
+    if not math.isfinite(x) or x < 0:
+        raise ValueError("spread_m must be a finite number of metres, 0 or more")
+    return x
 
 def validate_geometry(asset_type: str, geometry: dict) -> dict:
     """WGS84, 2D only. Single-part MultiPolygon is unwrapped without losing area.
@@ -92,12 +117,18 @@ def normalize_asset(r: dict, geometry: dict) -> dict:
     if not _txt(r.get("asset_id")):
         raise ValueError("asset without asset_id")
     geometry = validate_geometry(t, geometry)
+    try:
+        n_readings, spread_m = _count(r.get("n_readings")), _metres(r.get("spread_m"))
+    except ValueError as e:
+        raise ValueError(f"asset {_txt(r.get('asset_id'))}: {e}")
     return {
         "asset_id": _txt(r["asset_id"]), "asset_type": t, "geometry": geometry, "survey_method": sm,
-        "accuracy_m": _num(r.get("accuracy_m"), float), "surveyed_at": _date(r.get("surveyed_at")),
+        "accuracy_m": _num(r.get("accuracy_m"), float), "n_readings": n_readings, "spread_m": spread_m,
+        "surveyed_at": _date(r.get("surveyed_at")),
         "surveyed_by": _txt(r.get("surveyed_by")), "material": _txt(r.get("material")),
         "diameter_mm": _num(r.get("diameter_mm"), int), "install_year": _num(r.get("install_year"), int),
         "condition": _txt(r.get("condition")), "notes": _txt(r.get("notes")),
+        "source_note": _txt(r.get("source_note")),
     }
 
 def normalize_edge(r: dict) -> dict:

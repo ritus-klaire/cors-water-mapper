@@ -49,6 +49,27 @@
     return {geometry:{type:'Polygon',coordinates:[closeRing(fixes.map(f=>[f.lon,f.lat]))]},
       accuracy_m:fixes.reduce((m,f)=>Math.max(m,f.accuracy),0)};
   }
-  const api={closeRing,acceptGpsFix,polygonFromGps,distance}; root.TankGeometry=api;
+  function median(values) {
+    const s=[...values].sort((a,b)=>a-b), m=s.length>>1;
+    return s.length%2 ? s[m] : (s[m-1]+s[m])/2;
+  }
+  // Repeated readings: every fix is used, none is dropped for poor accuracy.
+  // Stored summary = median position, spread (largest distance from that median), count.
+  // Accuracy = the larger of the median device accuracy and twice the spread.
+  const MIN_READINGS=10;
+  function summarizeReadings(readings,minReadings) {
+    if (!Array.isArray(readings) || !readings.length) throw new Error('No GPS readings were captured.');
+    readings.forEach(validFix);
+    const lon=median(readings.map(r=>r.lon)), lat=median(readings.map(r=>r.lat));
+    const centre={lat,lon};
+    const spread=readings.reduce((m,r)=>Math.max(m,distance(centre,r)),0);
+    const device=median(readings.map(r=>r.accuracy));
+    const n=readings.length;
+    return {lon,lat,n,spread_m:spread,device_accuracy:device,
+      accuracy:Math.max(device,2*spread),
+      low_count:n<(minReadings||MIN_READINGS),
+      timestamp:Math.max(...readings.map(r=>r.timestamp))};
+  }
+  const api={closeRing,acceptGpsFix,polygonFromGps,distance,summarizeReadings,median,MIN_READINGS}; root.TankGeometry=api;
   if(typeof module==='object' && module.exports) module.exports=api;
 })(typeof globalThis!=='undefined'?globalThis:this);

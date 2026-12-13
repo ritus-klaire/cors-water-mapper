@@ -27,6 +27,7 @@ try:
         page.wait_for_timeout(1500); page.screenshot(path=str(out / '3-map-after-login.png'))
         # 2. field recorder: saved offline, login expires, sync asks for login, nothing lost
         ctx2 = browser.new_context(viewport={'width': 390, 'height': 844}, geolocation={'latitude': 13.6, 'longitude': 79.4, 'accuracy': 8.5}, permissions=['geolocation'])
+        ctx2.add_init_script("window.CORS_CAPTURE_SECONDS={point:1,vertex:1}")
         r = ctx.request.post(B + '/auth/users', data={'username': 'ravi', 'password': 'field-worker-pass-1', 'role': 'collector'}); assert r.status == 201, r.text()
         f = ctx2.new_page(); f.goto(B + '/field'); f.wait_for_selector('#login-form')
         f.screenshot(path=str(out / '4-field-login.png'))

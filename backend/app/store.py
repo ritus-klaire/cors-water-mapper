@@ -3,8 +3,9 @@ from __future__ import annotations
 import json, os
 from datetime import date
 
-COLS = ["asset_id", "asset_type", "survey_method", "accuracy_m", "surveyed_at", "surveyed_by",
-        "material", "diameter_mm", "install_year", "condition", "notes", "quality_flag"]
+COLS = ["asset_id", "asset_type", "survey_method", "accuracy_m", "n_readings", "spread_m",
+        "surveyed_at", "surveyed_by", "material", "diameter_mm", "install_year", "condition",
+        "notes", "source_note", "quality_flag"]
 
 class MemoryStore:
     def __init__(self):
@@ -78,22 +79,39 @@ class PostgisStore:
     @staticmethod
     def _fix(r):
         if "geometry" in r and isinstance(r["geometry"], str): r["geometry"] = json.loads(r["geometry"])
-        for k in ("accuracy_m", "length_m"):
+        for k in ("accuracy_m", "length_m", "spread_m"):
             if r.get(k) is not None: r[k] = float(r[k])
+        if r.get("n_readings") is not None: r["n_readings"] = int(r["n_readings"])
         return r
+    # Columns and the survey-method constraint this version needs. The app adds them itself, like the
+    # users table, so a deployment cannot break on a database where db/migrations/005 or 006 was not
+    # run yet. Every statement is idempotent; db/migrations/006 does the same work by hand.
+    _SCHEMA_DDL = ("ALTER TABLE assets ADD COLUMN IF NOT EXISTS n_readings integer; "
+                   "ALTER TABLE assets ADD COLUMN IF NOT EXISTS spread_m numeric; "
+                   "ALTER TABLE assets ADD COLUMN IF NOT EXISTS source_note text; "
+                   "ALTER TABLE assets DROP CONSTRAINT IF EXISTS assets_survey_method_check; "
+                   "ALTER TABLE assets ADD CONSTRAINT assets_survey_method_check CHECK (survey_method IS NULL OR "
+                   "survey_method IN ('cors_rtk','dgps','handheld_gps','digitized_from_map','gnss_handheld','gnss_rtk','open_source_dataset'))")
+    def _ensure_schema(self):
+        if not getattr(self, "_schema_ok", False):
+            with self._conn() as c, c.cursor() as cur: cur.execute(self._SCHEMA_DDL)
+            self._schema_ok = True
     def upsert(self, assets, edges):
+        self._ensure_schema()
         with self._conn() as c, c.cursor() as cur:
             for a in assets:
                 cur.execute("""
-                  INSERT INTO assets (asset_id, asset_type, geom, survey_method, accuracy_m, surveyed_at, surveyed_by,
-                                      material, diameter_mm, install_year, condition, notes)
+                  INSERT INTO assets (asset_id, asset_type, geom, survey_method, accuracy_m, n_readings, spread_m,
+                                      surveyed_at, surveyed_by, material, diameter_mm, install_year, condition, notes, source_note)
                   VALUES (%(asset_id)s, %(asset_type)s, ST_SetSRID(ST_GeomFromGeoJSON(%(g)s), 4326), %(survey_method)s,
-                          %(accuracy_m)s, %(surveyed_at)s, %(surveyed_by)s, %(material)s, %(diameter_mm)s,
-                          %(install_year)s, %(condition)s, %(notes)s)
+                          %(accuracy_m)s, %(n_readings)s, %(spread_m)s, %(surveyed_at)s, %(surveyed_by)s,
+                          %(material)s, %(diameter_mm)s, %(install_year)s, %(condition)s, %(notes)s, %(source_note)s)
                   ON CONFLICT (asset_id) DO UPDATE SET asset_type=EXCLUDED.asset_type, geom=EXCLUDED.geom,
-                    survey_method=EXCLUDED.survey_method, accuracy_m=EXCLUDED.accuracy_m, surveyed_at=EXCLUDED.surveyed_at,
+                    survey_method=EXCLUDED.survey_method, accuracy_m=EXCLUDED.accuracy_m,
+                    n_readings=EXCLUDED.n_readings, spread_m=EXCLUDED.spread_m, surveyed_at=EXCLUDED.surveyed_at,
                     surveyed_by=EXCLUDED.surveyed_by, material=EXCLUDED.material, diameter_mm=EXCLUDED.diameter_mm,
-                    install_year=EXCLUDED.install_year, condition=EXCLUDED.condition, notes=EXCLUDED.notes, quality_flag='unchecked', updated_at=now()
+                    install_year=EXCLUDED.install_year, condition=EXCLUDED.condition, notes=EXCLUDED.notes,
+                    source_note=EXCLUDED.source_note, quality_flag='unchecked', updated_at=now()
                 """, {**a, "g": json.dumps(a["geometry"])})
             for e in edges:
                 cur.execute("""
@@ -103,13 +121,16 @@ class PostgisStore:
                     length_m=EXCLUDED.length_m, pipeline_asset=EXCLUDED.pipeline_asset, quality_flag='unchecked'
                 """, e)
     _SEL = "SELECT " + ", ".join(COLS) + ", ST_AsGeoJSON(geom) AS geometry FROM assets"
-    def all_assets(self): return self._rows(self._SEL + " ORDER BY asset_id")
+    def all_assets(self):
+        self._ensure_schema()
+        return self._rows(self._SEL + " ORDER BY asset_id")
     def all_edges(self): return self._rows("SELECT edge_id, from_asset, to_asset, length_m, pipeline_asset, quality_flag FROM network_edges ORDER BY edge_id")
     def set_flags(self, asset_flags, edge_flags):
         with self._conn() as c, c.cursor() as cur:
             cur.executemany("UPDATE assets SET quality_flag=%s WHERE asset_id=%s", [(v, k) for k, v in asset_flags.items()])
             cur.executemany("UPDATE network_edges SET quality_flag=%s WHERE edge_id=%s", [(v, k) for k, v in edge_flags.items()])
     def query(self, asset_type=None, flagged=None, bbox=None, limit=1000, offset=0, survey_method=None, condition=None):
+        self._ensure_schema()
         w, args = [], []
         if asset_type: w.append("asset_type = %s"); args.append(asset_type)
         if flagged is True: w.append("quality_flag <> 'ok'")
@@ -120,6 +141,7 @@ class PostgisStore:
         sql = self._SEL + (" WHERE " + " AND ".join(w) if w else "") + " ORDER BY asset_id LIMIT %s OFFSET %s"
         return self._rows(sql, args + [limit, offset])
     def get(self, asset_id):
+        self._ensure_schema()
         r = self._rows(self._SEL + " WHERE asset_id = %s", (asset_id,)); return r[0] if r else None
     def clear(self):
         with self._conn() as c, c.cursor() as cur: cur.execute("TRUNCATE assets, network_edges")

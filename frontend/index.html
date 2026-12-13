@@ -1,39 +1,147 @@
 <!doctype html>
-<html><head><meta charset="utf-8"><title>CORS Rural Water Mapper (synthetic demo)</title>
-<link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#236b59">
+<html><head><meta charset="utf-8"><title>CORS Rural Water Mapper</title>
+<link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/static/icons/icon-192.png"><meta name="theme-color" content="#236b59">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <style>
- html,body{height:100%;margin:0;font:14px system-ui,sans-serif}
- #wrap{display:flex;height:100%} #map{flex:1} #side{width:310px;padding:12px;overflow:auto;border-left:1px solid #ddd}
- .dot{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:6px}
- label{display:block;margin:6px 0 2px;font-weight:600} select,button{width:100%;padding:5px;font:inherit} .row{display:flex;gap:6px} .bar{background:#e8eef0;height:10px;border-radius:3px} .bar i{display:block;height:10px;background:#236b59;border-radius:3px} td{padding:1px 6px 1px 0} code{background:#f2f2f2;padding:1px 4px} li{margin:3px 0}
-@media(max-width:640px){#wrap{flex-direction:column}#map{min-height:55vh}#side{width:auto;border-left:0;border-top:1px solid #ddd}}
+:root{--ink:#0f1b2d;--ink2:#16233a;--muted:#6b7686;--line:#e7e9ef;--line2:#edeff4;--page:#fdfefb;--soft:#f1f2f7;--field:#f5f6fa;--fieldline:#e3e6ed;--blue:#2767c8;--green:#05814f;--track:#dce3eb}
+html,body{height:100%;margin:0}
+[hidden]{display:none!important}
+body{font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:var(--page)}
+#wrap{display:flex;height:100%} #map{flex:1}
+#side{width:310px;flex:0 0 310px;overflow:auto;border-left:1px solid var(--line);padding:13px 14px 26px;background:var(--page)}
+/* header + title */
+.topbar{display:flex;align-items:center;gap:8px;font-size:12px;flex-wrap:wrap}
+.topbar a{color:var(--blue);font-weight:600;text-decoration:none}
+#who{color:var(--muted);margin-left:auto}
+.titlerow{display:flex;align-items:center;gap:9px;margin-top:10px}
+.titlerow h1{font-size:21px;line-height:1.16;font-weight:700;letter-spacing:-.022em;margin:0;flex:1;min-width:0}
+.drop{flex:0 0 auto}
+.kebab{flex:0 0 auto;background:none;border:0;padding:0;width:26px;height:30px;display:flex;align-items:center;justify-content:center;cursor:pointer}
+.menu{margin-top:6px;border:1px solid var(--line);border-radius:10px;background:#fff;padding:5px;display:flex;flex-direction:column}
+.menu a{padding:7px 9px;border-radius:7px;font-size:13px;font-weight:600;color:var(--ink2);text-decoration:none}
+.menu a:hover{background:var(--field)}
+/* legend */
+.legend{margin-top:11px;background:var(--soft);border-radius:12px;padding:10px 11px}
+.chips{display:flex;flex-wrap:wrap;align-items:center;gap:7px 12px}
+.chip{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:500;color:#2a3648;white-space:nowrap}
+.dot{width:11px;height:11px;border-radius:50%;flex:0 0 auto}
+.chip.qa{font-weight:600;color:#2b2b2b;padding-left:11px;border-left:1px solid #d2d8e2}
+.chip.qa i{width:14px;height:14px;border-radius:50%;background:#2b2b2b;color:#fff;display:inline-flex;align-items:center;justify-content:center;font:700 10px/1 system-ui;border:1.5px solid #fff;box-shadow:0 1px 2px rgba(0,0,0,.3)}
+/* filters */
+.filterbar{margin-top:13px}
+#filters-toggle{display:flex;width:100%;align-items:center;gap:8px;background:var(--field);border:1px solid var(--fieldline);border-radius:11px;height:46px;padding:0 11px;font:600 13.5px system-ui;color:var(--ink2);cursor:pointer;text-align:left}
+#filters-toggle .fsum{margin-left:auto;font:500 11.5px system-ui;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:60%}
+#filters-toggle .chev{flex:0 0 auto;transition:transform .15s}
+#filters-toggle[aria-expanded="true"] .chev{transform:rotate(180deg)}
+#filter-body{margin-top:9px}
+.frow{display:grid;grid-template-columns:18px minmax(62px,auto) 1fr;align-items:center;gap:8px;padding:4px 0}
+.frow label{font:600 13px system-ui;color:var(--ink2)}
+.frow select{width:100%;height:38px;border:1px solid var(--fieldline);border-radius:9px;background:var(--field);font:500 13px system-ui;color:#1b2430;padding:0 7px}
+.factions{display:flex;gap:8px;margin-top:11px}
+.factions .ghost{flex:0 0 auto;background:transparent;border:1px solid var(--fieldline);color:var(--ink2);font:600 12.5px system-ui;border-radius:9px;height:40px;padding:0 13px;cursor:pointer}
+.factions .primary{flex:1;background:var(--blue);color:#fff;border:0;border-radius:20px;height:40px;font:600 13px system-ui;cursor:pointer}
+/* sections */
+.sechead{display:flex;align-items:baseline;gap:7px;font-size:15px;font-weight:700;letter-spacing:-.015em;margin:17px 0 9px}
+.sechead svg{align-self:center;flex:0 0 auto}
+#scope{font:500 11.5px system-ui;color:var(--muted)}
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+.tile{border-radius:12px;padding:9px 10px;display:flex;align-items:center;gap:8px;min-width:0}
+.tile.blue{background:#e8f2fe}.tile.red{background:#fdeBeb}
+.tile .num{font-size:19px;font-weight:700;letter-spacing:-.02em;line-height:1.15}
+.tile.red .num{color:#a3221c}
+.tile .cap{font-size:10.5px;font-weight:500;color:#4a5566;line-height:1.2}
+.tile.red .cap{color:#8e2a22}
+.blabel{font:700 12.5px system-ui;color:var(--ink2);margin:12px 0 2px}
+.brow{display:grid;grid-template-columns:1fr 22px 1fr;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line2)}
+.brow:last-child{border-bottom:0}
+.brow .n{font-size:12.5px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.brow .c{font-size:12.5px;font-weight:600;text-align:right}
+.track{height:8px;border-radius:4px;background:var(--track);overflow:hidden}
+.fill{display:block;height:8px;border-radius:4px;background:var(--green)}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:10px;padding:6px 0;border-bottom:1px solid var(--line2);align-items:baseline}
+.kv:last-child{border-bottom:0}
+.kv .k{font-size:12.5px;font-weight:500;color:var(--muted)}
+.kv .v{font-size:12.5px;font-weight:500;color:var(--ink2);text-align:right;overflow-wrap:anywhere}
+.bands{display:inline-flex;gap:9px;flex-wrap:wrap;justify-content:flex-end}
+.bands span{display:inline-flex;align-items:center;gap:4px;font-size:12px;font-weight:600;color:var(--ink2)}
+.bands i{width:8px;height:8px;border-radius:50%}
+.t2{display:grid;grid-template-columns:auto 1fr;gap:10px;padding:6px 0;border-bottom:1px solid var(--line2);align-items:baseline}
+.t2:last-child{border-bottom:0}
+.t2 .r{font-size:12.5px;font-weight:500;color:var(--ink2)}
+.t2 .ids{font-size:12px;font-weight:500;color:#33404f;text-align:right;overflow-wrap:anywhere}
+#sel{border:1px solid var(--line);border-radius:11px;padding:2px 10px}
+#sel.empty{border:0;padding:0;color:var(--muted);font-size:12.5px}
+#sel .kv .k{font-size:12px}
+#sel .kv .v{font-size:12px;font-weight:600}
+#sel .kv .v.miss{color:#98a1ae;font-weight:400}
+/* map QA marker: dark circle, white exclamation. Same mark as the legend. */
+.qa-flag{display:flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:50%;background:#2b2b2b;color:#fff;font:700 12px/1 system-ui;border:2px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.45);margin:-26px 0 0 -9px}
+@media(max-width:640px){#wrap{flex-direction:column;height:auto;min-height:100%}#map{height:55vh;flex:0 0 auto}#side{width:auto;flex:0 0 auto;overflow:visible;border-left:0;border-top:1px solid var(--line)}}
 </style></head><body><div id="wrap"><div id="map"></div><div id="side">
-<p><a href="/field">Open field recorder</a> &nbsp; <span id="who" style="color:#555"></span> <a href="#" id="logout" hidden>Log out</a></p>
-<h3 style="margin-top:0">Village water assets</h3>
-<p style="color:#a00">Synthetic demo data. No CORS-validated accuracy.</p>
-<p><span class="dot" style="background:#2a9d4a"></span>clean &nbsp; <span class="dot" style="background:#d62828"></span>flagged</p>
-<h4 style="margin-bottom:0">Filters</h4>
-<label for="f_type">Asset type</label><select id="f_type"><option value="">All</option></select>
-<label for="f_method">Survey method</label><select id="f_method"><option value="">All</option></select>
-<label for="f_cond">Condition</label><select id="f_cond"><option value="">All</option></select>
-<label for="f_flag">Quality</label><select id="f_flag"><option value="">All</option><option value="true">Flagged only</option><option value="false">Clean only</option></select>
-<label for="f_region">Region</label><select id="f_region"><option value="">Whole village</option><option value="view">Current map view</option></select>
-<div class="row" style="margin-top:8px"><button id="reset" type="button">Reset</button></div>
-<h4>Analysis <small id="scope" style="font-weight:normal;color:#666"></small></h4>
-<div id="summary">loading...</div><div id="panel"></div><h4>Flags by rule (all data)</h4><ul id="rules"></ul>
-<h4>Selected</h4><div id="sel">click a feature</div></div></div>
+<div class="topbar"><a href="/field">Field recorder</a><span id="who"></span><a href="#" id="logout" hidden>Log out</a></div>
+<div class="titlerow">
+<svg class="drop" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.4c3.7 3.8 6.5 7.1 6.5 10.4a6.5 6.5 0 1 1-13 0C5.5 9.5 8.3 6.2 12 2.4Z" fill="#3b82f6"/><path d="M9.5 11.1c0 1.7 1 3 2.5 3.5" stroke="#fff" stroke-opacity=".9" stroke-width="1.7" stroke-linecap="round" fill="none"/></svg>
+<h1>Rural Infrastructure Mapping</h1>
+<button id="menu-btn" class="kebab" type="button" aria-label="Menu" aria-expanded="false"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="1.8" fill="#16233a"/><circle cx="12" cy="12" r="1.8" fill="#16233a"/><circle cx="12" cy="19" r="1.8" fill="#16233a"/></svg></button>
+</div>
+<div id="menu" class="menu" hidden><a href="/field">Field recorder</a><a href="#" id="menu-logout">Log out</a></div>
+<div class="legend"><div class="chips">
+<span class="chip"><span class="dot" style="background:#0e8a4a"></span>&le; 5 m</span>
+<span class="chip"><span class="dot" style="background:#ffab00"></span>5&ndash;15 m</span>
+<span class="chip"><span class="dot" style="background:#b30303"></span>&gt; 15 m</span>
+<span class="chip"><span class="dot" style="background:#7b8794"></span>None</span>
+<span class="chip qa"><i>!</i>QA flag</span>
+</div></div>
+<div class="filterbar">
+<button id="filters-toggle" type="button" aria-expanded="false" aria-controls="filter-body"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#16233a" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16l-6.3 7.6V19l-3.4-1.7v-4.7L4 5Z"/></svg><span>Filters</span><span id="filter-summary" class="fsum">All types &middot; Whole village</span><svg class="chev" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#4a5566" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9.5 6 6 6-6"/></svg></button>
+<div id="filter-body" hidden>
+<div class="frow"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#2c3949" stroke-width="1.8" aria-hidden="true"><circle cx="5.6" cy="12" r="2.7"/><circle cx="18.4" cy="12" r="2.7"/><path d="M8.3 12h7.4" stroke-linecap="round"/></svg><label for="f_type">Asset type</label><select id="f_type"><option value="">All</option></select></div>
+<div class="frow"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#2c3949" stroke-width="1.8" aria-hidden="true"><path d="M12 21.2s6.9-6.3 6.9-11a6.9 6.9 0 1 0-13.8 0c0 4.7 6.9 11 6.9 11Z"/><circle cx="12" cy="10" r="2.6"/></svg><label for="f_method">Survey method</label><select id="f_method"><option value="">All</option></select></div>
+<div class="frow"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#2c3949" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.9 6.1a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.3-3.3a6 6 0 0 1-7.6 7.6l-6.5 6.5a2.2 2.2 0 0 1-3.1-3.1l6.5-6.5a6 6 0 0 1 7.6-7.6l-3.2 3.4Z"/></svg><label for="f_cond">Condition</label><select id="f_cond"><option value="">All</option></select></div>
+<div class="frow"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#2c3949" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.6"/><path d="m8.6 12.2 2.3 2.3 4.5-4.5" stroke-linecap="round"/></svg><label for="f_flag">Quality</label><select id="f_flag"><option value="">All</option><option value="true">Flagged only</option><option value="false">Clean only</option></select></div>
+<div class="frow"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#2c3949" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M9 4.4 3.5 6.6v13.2L9 17.6l6 2.2 5.5-2.2V4.4L15 6.6 9 4.4Z"/><path d="M9 4.4v13.2M15 6.6v13.2"/></svg><label for="f_region">Region</label><select id="f_region"><option value="">Whole village</option><option value="view">Current map view</option></select></div>
+<div class="factions"><button id="reset" type="button" class="ghost">Reset all</button><button id="apply" type="button" class="primary">Apply filters</button></div>
+</div>
+</div>
+<h2 class="sechead"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.2" y="12.2" width="3.9" height="8" rx="1.5" fill="#16233a"/><rect x="10.1" y="7.2" width="3.9" height="13" rx="1.5" fill="#16233a"/><rect x="17" y="9.8" width="3.9" height="10.4" rx="1.5" fill="#16233a"/></svg>Assets Summary <span id="scope"></span></h2>
+<div id="summary"></div>
+<div id="panel"></div>
+<h2 class="sechead">Flags by rule</h2>
+<div id="rules"></div>
+<h2 class="sechead">Selected</h2>
+<div id="sel" class="empty">Click an asset on the map.</div>
+</div></div>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="/static/auth.js"></script>
 <script>
 const API = location.origin.startsWith("http") && location.port !== "" && location.pathname === "/" ? "" : (new URLSearchParams(location.search).get("api") || "");
 const map = L.map("map").setView([13.6, 79.403], 16);
 L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {maxZoom: 19, attribution: "&copy; OpenStreetMap contributors"}).addTo(map);
-const color = f => f.properties.quality_flag === "ok" ? "#2a9d4a" : "#d62828";
+// Colour follows the reported accuracy of the stored position, not the QA flag.
+const bandColor = a => a === null || a === undefined ? "#8a8a8a" : a <= 5 ? "#2a9d4a" : a <= 15 ? "#e0a800" : "#d62828";
+const bandName = a => a === null || a === undefined ? "unknown accuracy" : a <= 5 ? "green, up to 5 m" : a <= 15 ? "amber, 5 to 15 m" : "red, over 15 m";
+const color = f => bandColor(f.properties.accuracy_m);
+const qaFlagged = p => { const q = p.quality_flag; return !!q && q !== "ok" && q !== "unchecked"; };
 const $ = id => document.getElementById(id);
 const esc = t => String(t).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
-let layer = null, first = true;
+// One label map for the whole app: the recorder dropdown and this panel must name a method the same way.
+const LABELS = {
+  handheld_gps: "Phone GPS", gnss_handheld: "Handheld GPS", gnss_rtk: "GNSS receiver",
+  digitized_from_map: "Digitized from map", open_source_dataset: "Open source dataset",
+  cors_rtk: "CORS RTK", dgps: "DGPS",
+  low_accuracy: "Low accuracy", missing_attributes: "Missing attributes",
+  duplicate_point: "Duplicate point", survey_old: "Survey old", dangling_edge: "Dangling edge"
+};
+function pretty(key) {
+  if (key === null || key === undefined) return "";
+  const k = String(key);
+  if (LABELS[k]) return LABELS[k];
+  const words = k.replace(/_/g, " ").trim();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+const TYPE_ORDER = ["pipeline", "valve", "tank", "source", "pump", "meter"];
+let layer = null, flagLayer = L.layerGroup().addTo(map), first = true;
 function params() {
   const q = new URLSearchParams();
   if ($("f_type").value) q.set("asset_type", $("f_type").value);
@@ -43,46 +151,120 @@ function params() {
   if ($("f_region").value === "view") { const b = map.getBounds(); q.set("bbox", [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()].join(",")); }
   return q.toString();
 }
-function bars(title, obj, total) {
-  const rows = Object.entries(obj).map(([k, v]) => "<tr><td>" + esc(k) + "</td><td>" + v + "</td><td style='width:70px'><div class='bar'><i style='width:" + (total ? 100 * v / total : 0) + "%'></i></div></td></tr>").join("");
-  return "<h5 style='margin:8px 0 2px'>" + title + "</h5><table>" + (rows || "<tr><td>none</td></tr>") + "</table>";
+function barRow(name, count, total) {
+  const pct = total ? Math.round(100 * count / total) : 0;
+  return '<div class="brow"><span class="n" title="' + esc(name) + '">' + esc(name) + '</span><span class="c">' + count +
+    '</span><span class="track"><span class="fill" style="width:' + pct + '%"></span></span></div>';
+}
+function countBlock(title, obj, total, order) {
+  const keys = order ? order.filter(k => k in obj).concat(Object.keys(obj).filter(k => order.indexOf(k) < 0)) : Object.keys(obj);
+  const rows = keys.map(k => barRow(pretty(k), obj[k], total)).join("");
+  return '<div class="blabel">' + esc(title) + "</div>" + (rows || '<div class="brow"><span class="n">none</span><span class="c">0</span><span class="track"></span></div>');
+}
+function kvRow(k, v) { return '<div class="kv"><span class="k">' + esc(k) + '</span><span class="v">' + v + "</span></div>"; }
+function tiles(sm) {
+  return '<div class="tiles">' +
+    '<div class="tile blue"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="#2b6bc4" stroke-width="1.8" aria-hidden="true"><rect x="2.6" y="9.4" width="5" height="5" rx="1.3"/><rect x="16.4" y="2.6" width="5" height="5" rx="1.3"/><rect x="16.4" y="16.4" width="5" height="5" rx="1.3"/><path d="M7.6 11.9h4.4V5.1h4.4M12 11.9v7h4.4" stroke-linecap="round"/></svg><div><div class="num">' + sm.assets + '</div><div class="cap">Total assets</div></div></div>' +
+    '<div class="tile red"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="#b3261e" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 4 21.2 19.6H2.8L12 4Z"/><path d="M12 9.6v4.4" stroke-linecap="round"/><circle cx="12" cy="16.8" r="1" fill="#b3261e" stroke="none"/></svg><div><div class="num">' + sm.flagged + '</div><div class="cap">Flagged Assets</div></div></div>' +
+    "</div>";
+}
+function readingsRows(sm) {
+  const a = sm.accuracy_m || {}, b = sm.accuracy_bands || {}, rd = sm.readings || {assets_with_readings: 0, total: 0};
+  const band = (c, n) => '<span><i style="background:' + c + '"></i>' + n + "</span>";
+  return kvRow("Accuracy mean", (a.mean ?? "n/a") + " m") +
+    kvRow("Accuracy worst", (a.max ?? "n/a") + " m") +
+    kvRow("Recorded positions", a.n ?? 0) +
+    kvRow("Pipelines", sm.pipeline_edges + " segments &middot; " + sm.pipeline_length_m + " m") +
+    kvRow("Accuracy bands", '<span class="bands">' + band("#0e8a4a", b.green || 0) + band("#ffab00", b.amber || 0) + band("#b30303", b.red || 0) + band("#7b8794", b.unknown || 0) + "</span>") +
+    kvRow("Repeated readings", rd.assets_with_readings + " assets &middot; " + rd.total + " readings");
+}
+function filterSummary() {
+  const parts = [$("f_type").value ? pretty($("f_type").value) : "All types"];
+  if ($("f_method").value) parts.push(pretty($("f_method").value));
+  if ($("f_cond").value) parts.push(pretty($("f_cond").value));
+  if ($("f_flag").value) parts.push($("f_flag").value === "true" ? "Flagged only" : "Clean only");
+  parts.push($("f_region").value === "view" ? "Map view" : "Whole village");
+  $("filter-summary").textContent = parts.join(" \u00b7 ");
+}
+function flagIcon(f, l) {
+  const p = f.properties;
+  if (!qaFlagged(p)) return;
+  const at = f.geometry.type === "Point" ? l.getLatLng() : l.getBounds().getCenter();
+  L.marker(at, {icon: L.divIcon({className: "qa-flag", html: "!", iconSize: [18, 18]}), keyboard: false})
+    .bindTooltip("QA flag: " + p.quality_flag).addTo(flagLayer);
+}
+function showSelected(p) {
+  const acc = p.accuracy_m == null ? "unknown" : Number(p.accuracy_m).toFixed(1) + " m (" + bandName(p.accuracy_m) + ")";
+  const rows = [['<div class="kv"><span class="k">Accuracy</span><span class="v">' + esc(acc) + "</span></div>"]];
+  for (const [k, v] of Object.entries(p)) {
+    const missing = v === null || v === undefined || v === "";
+    rows.push('<div class="kv"><span class="k">' + esc(pretty(k)) + '</span><span class="v' + (missing ? " miss" : "") + '">' + esc(missing ? "missing" : (typeof v === "string" ? pretty(v) : v)) + "</span></div>");
+  }
+  $("sel").innerHTML = rows.join("");
+  $("sel").classList.remove("empty");
 }
 async function refresh() {
   const q = params();
   const [fc, sm] = await Promise.all([CorsAuth.fetch(API + "/assets?" + q).then(r => r.json()), CorsAuth.fetch(API + "/assets/summary?" + q).then(r => r.json())]);
   if (layer) map.removeLayer(layer);
+  flagLayer.clearLayers();
   layer = L.geoJSON(fc, {
     style: f => ({color: color(f), weight: f.geometry.type === "Polygon" ? 3 : 4,
-      fillColor: "#57b8c5", fillOpacity: f.geometry.type === "Polygon" ? .35 : .2}),
+      fillColor: color(f), fillOpacity: f.geometry.type === "Polygon" ? .25 : .2}),
     pointToLayer: (f, ll) => L.circleMarker(ll, {radius: 8, color: "#222", weight: 1, fillColor: color(f), fillOpacity: .9}),
     onEachFeature: (f, l) => { const p = f.properties;
       const tip = document.createElement("span"); tip.textContent = p.asset_id + " (" + p.asset_type + ")"; l.bindTooltip(tip);
       const popup = document.createElement("div");
+      const head = document.createElement("div");
+      head.style.fontWeight = "600";
+      head.textContent = "Accuracy: " + (p.accuracy_m == null ? "unknown" : Number(p.accuracy_m).toFixed(1) + " m") + " (" + bandName(p.accuracy_m) + ")" + (qaFlagged(p) ? " | QA flag: " + p.quality_flag : "");
+      popup.appendChild(head);
+      if (p.n_readings != null) {
+        const r = document.createElement("div");
+        r.textContent = "Repeated readings: " + p.n_readings + (p.spread_m != null ? ", spread " + Number(p.spread_m).toFixed(1) + " m" : "") + " (median position stored)";
+        popup.appendChild(r);
+      }
       for (const [k, v] of Object.entries(p)) {
-        const row = document.createElement("div"); row.textContent = k + ": " + (v ?? "missing"); popup.appendChild(row);
+        const val = v == null ? "missing" : (typeof v === "string" ? pretty(v) : v);
+        const row = document.createElement("div"); row.textContent = pretty(k) + ": " + val; popup.appendChild(row);
       }
       l.bindPopup(popup);
-      l.on("click", () => $("sel").textContent = Object.entries(p).map(([k, v]) => k + ": " + (v ?? "missing")).join(" | ")); }
+      flagIcon(f, l);
+      l.on("click", () => showSelected(p)); }
   }).addTo(map);
   if (first && fc.features.length) { map.fitBounds(layer.getBounds().pad(.2)); first = false; }
   $("scope").textContent = $("f_region").value === "view" ? "(map view)" : "(whole village)";
-  $("summary").textContent = sm.assets + " assets shown, " + sm.flagged + " flagged (" + sm.pct_flagged + "%)";
-  const a = sm.accuracy_m;
-  $("panel").innerHTML = bars("By type", sm.by_type, sm.assets) + bars("By survey method", sm.by_survey_method, sm.assets) +
-    bars("By condition", sm.by_condition, sm.assets) + bars("Flags", sm.by_flag, sm.flagged) +
-    "<p>Accuracy: mean " + (a.mean ?? "n/a") + " m, worst " + (a.max ?? "n/a") + " m (" + a.n + " recorded)<br>Pipelines: " + sm.pipeline_edges + " segments, " + sm.pipeline_length_m + " m</p>";
+  $("summary").innerHTML = tiles(sm);
+  const byType = {};
+  for (const t of TYPE_ORDER) byType[t] = sm.by_type[t] || 0;
+  for (const [k, v] of Object.entries(sm.by_type)) if (!(k in byType)) byType[k] = v;
+  $("panel").innerHTML = countBlock("By type", byType, sm.assets) +
+    countBlock("By survey method", sm.by_survey_method, sm.assets) +
+    countBlock("By condition", sm.by_condition, sm.assets) +
+    countBlock("Flags", sm.by_flag, sm.flagged) +
+    readingsRows(sm);
+  filterSummary();
 }
 async function init() {
   const fx = await CorsAuth.fetch(API + "/assets/facets").then(r => r.json());
   for (const [id, key] of [["f_type","asset_type"],["f_method","survey_method"],["f_cond","condition"]])
-    for (const v of fx[key]) { const o = document.createElement("option"); o.value = v; o.textContent = v; $(id).appendChild(o); }
+    for (const v of fx[key]) { const o = document.createElement("option"); o.value = v; o.textContent = pretty(v); $(id).appendChild(o); }
   const rep = await CorsAuth.fetch(API + "/qa/report").then(r => r.json());
-  $("rules").innerHTML = Object.entries(rep.summary.by_rule).map(([k, v]) => "<li><code>" + esc(k) + "</code>: " + v.map(esc).join(", ") + "</li>").join("");
+  $("rules").innerHTML = Object.entries(rep.summary.by_rule).map(([k, v]) =>
+    '<div class="t2"><span class="r">' + esc(pretty(k)) + '</span><span class="ids">' + v.map(esc).join(", ") + "</span></div>").join("");
   await refresh();
   for (const id of ["f_type","f_method","f_cond","f_flag","f_region"]) $(id).addEventListener("change", refresh);
   map.on("moveend", () => { if ($("f_region").value === "view") refresh(); });
   $("reset").onclick = () => { for (const id of ["f_type","f_method","f_cond","f_flag","f_region"]) $(id).value = ""; refresh(); };
 }
+function setFilters(open) {
+  $("filter-body").hidden = !open;
+  $("filters-toggle").setAttribute("aria-expanded", open ? "true" : "false");
+}
+$("filters-toggle").onclick = () => setFilters($("filter-body").hidden);
+$("apply").onclick = () => { setFilters(false); refresh(); };
+$("menu-btn").onclick = () => { const open = $("menu").hidden; $("menu").hidden = !open; $("menu-btn").setAttribute("aria-expanded", open ? "true" : "false"); };
+$("menu-logout").onclick = async e => { e.preventDefault(); await CorsAuth.logout(); location.reload(); };
 $("logout").onclick = async e => { e.preventDefault(); await CorsAuth.logout(); location.reload(); };
-init().then(() => CorsAuth.me().then(u => { if (u && u !== "offline") { $("who").textContent = u.username + " (" + u.role + ")"; $("logout").hidden = false; } })).catch(e => $("summary").textContent = "API error: " + e);
+init().then(() => CorsAuth.me().then(u => { if (u && u !== "offline") { $("who").textContent = u.username + " (" + u.role + ")"; $("logout").hidden = false; } })).catch(e => $("panel").textContent = "API error: " + e);
 </script></body></html>

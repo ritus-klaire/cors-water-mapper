@@ -13,7 +13,7 @@ def test_pwa_routes():
 
 def test_notes_and_retry_upsert():
     store.clear()
-    feature = {'type':'Feature','geometry':{'type':'Point','coordinates':[79.4,13.6]},'properties':{'asset_id':'F-test','asset_type':'valve','survey_method':'handheld_gps','accuracy_m':6.5,'surveyed_at':'2026-10-03','notes':'Roadside access'}}
+    feature = {'type':'Feature','geometry':{'type':'Point','coordinates':[79.4,13.6]},'properties':{'asset_id':'F-test','asset_type':'valve','survey_method':'handheld_gps','accuracy_m':12.0,'surveyed_at':'2026-10-03','notes':'Roadside access'}}
     for _ in range(2):
         assert client.post('/ingest/geojson',json={'type':'FeatureCollection','features':[feature]}).json()['assets_ingested'] == 1
     assert len(store.all_assets()) == 1

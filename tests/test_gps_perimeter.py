@@ -12,8 +12,8 @@ def ingest(f):return parse_geojson({'type':'FeatureCollection','features':[f]})[
 
 def test_closed_gps_tank_preserves_polygon_method_and_worst_accuracy():
     g={'type':'Polygon','coordinates':[[[79.4,13.6],[79.4002,13.6],[79.4002,13.6002],[79.4,13.6]]]}
-    a=ingest(feature('tank',g,4))
-    assert a['geometry']==g and a['survey_method']=='handheld_gps' and a['accuracy_m']==4
+    a=ingest(feature('tank',g,12))
+    assert a['geometry']==g and a['survey_method']=='handheld_gps' and a['accuracy_m']==12
     assert check_assets([a],date(2026,10,10))['gps-test']==['low_accuracy']
 
 def test_open_gps_path_remains_pipeline_not_tank():

@@ -1,17 +1,133 @@
 'use strict';
 const $ = id => document.getElementById(id);
-let fixes = [];
+let fixes = [];   // stored positions: one point summary, or one summary per pipeline vertex
 let installPrompt;
 let corners = [], polygonClosed = false, tankMap = null, cornerLayer = null;
 const polygonMode = () => $('asset_type').value === 'tank' && $('tank_geometry').value === 'polygon';
 const gpsPathMode = () => $('asset_type').value === 'pipeline';
 let tileLayer = null, watchId = null, gpsGeneration = 0;
+// Repeated phone readings: a point is 60 s of fixes, each pipeline vertex 20 s.
+// scripts/smoke_*.py shorten these through window.CORS_CAPTURE_SECONDS; the field UI has no shorter option.
+const CAPTURE_SECONDS = Object.assign({point: 60, vertex: 20}, window.CORS_CAPTURE_SECONDS || {});
+const MIN_READINGS = 10;   // fewer readings than this is kept but called out as thin
+// Survey method. The recorder offers only the three positioning methods a field team records with.
+// digitized_from_map, open_source_dataset, dgps and cors_rtk stay valid stored values for the viewer and
+// for imports, but are not choices here. Map taps are always digitized_from_map, set automatically.
+let methodChoice = 'handheld_gps';
+const methodValue = () => polygonMode() ? 'digitized_from_map' : $('survey_method').value;
+function syncSourceNote() {
+  const m = methodValue();
+  const show = m === 'digitized_from_map' || m === 'open_source_dataset';
+  $('source-note-label').hidden = !show;
+  if (!show) $('source_note').value = '';
+}
+function syncMethod() {
+  const sel = $('survey_method'), locked = polygonMode();
+  $('method-select-label').hidden = locked;
+  $('method-locked').hidden = !locked;
+  if (!locked) sel.value = methodChoice;
+  syncSourceNote();
+}
+let session = null;
 function stopRecording() {
   gpsGeneration++;
   if (watchId !== null) navigator.geolocation.clearWatch(watchId);
   watchId = null;
   $('record-perimeter').disabled = false; $('pause-perimeter').disabled = true;
-  $('capture').disabled = false;
+  if (!session) $('capture').disabled = false;
+}
+function accuracyBand(m) {
+  if (m === null || m === undefined || !Number.isFinite(m)) return 'unknown';
+  return m <= 5 ? 'green' : m <= 15 ? 'amber' : 'red';
+}
+function showReadings(readings) {
+  const list = readings || (session ? session.readings : []);
+  $('readings').replaceChildren();
+  $('reading-count').textContent = list.length;
+  $('readings-label').hidden = !list.length;
+  list.forEach((f, i) => {
+    const li = document.createElement('li');
+    li.textContent = `${i+1}. ${f.lat.toFixed(6)}, ${f.lon.toFixed(6)} | +/- ${f.accuracy.toFixed(1)} m | ${new Date(f.timestamp).toLocaleTimeString()}`;
+    li.className = 'band-' + accuracyBand(f.accuracy);
+    $('readings').append(li);
+  });
+}
+function showFixes() {
+  $('vertices').replaceChildren();
+  fixes.forEach((f, i) => {
+    const parts = [`${i+1}. ${f.lat.toFixed(6)}, ${f.lon.toFixed(6)}`, 'phone GPS reading'];
+    if (Number.isInteger(f.n)) parts.push(`${f.n} readings over ${f.seconds || '?'} s`);
+    if (typeof f.spread_m === 'number') parts.push(`spread ${f.spread_m.toFixed(1)} m`);
+    parts.push(`+/- ${f.accuracy.toFixed(1)} m`);
+    const li = document.createElement('li');
+    li.textContent = parts.join(' | ');
+    li.className = 'band-' + accuracyBand(f.accuracy);
+    $('vertices').append(li);
+  });
+}
+function addReading(position) {
+  if (!session) return;
+  const c = position.coords, now = Date.now();
+  const fix = {lat: c.latitude, lon: c.longitude, accuracy: c.accuracy, timestamp: position.timestamp};
+  if (![fix.lat, fix.lon, fix.accuracy].every(Number.isFinite) || fix.accuracy < 0) {
+    $('gps-status').textContent = 'Ignored one invalid GPS reading (bad coordinate or accuracy). It is not counted.'; return;
+  }
+  if (!Number.isFinite(fix.timestamp) || now - fix.timestamp > 30000 || fix.timestamp > now + 5000) {
+    $('gps-status').textContent = 'Ignored one stale GPS reading. Waiting for a fresh fix.'; return;
+  }
+  session.readings.push(fix);
+  $('capture-count').textContent = session.readings.length;
+  showReadings();
+}
+function startSession(kind) {
+  if (session || !gpsAvailable()) return;
+  const seconds = CAPTURE_SECONDS[kind];
+  session = {kind, seconds, readings: [], endsAt: Date.now() + seconds * 1000, watchId: null, ticker: null};
+  $('capture').disabled = true; $('cancel-capture').hidden = false; $('record-perimeter').disabled = true;
+  $('capture-status').hidden = false; $('capture-count').textContent = '0'; $('capture-left').textContent = String(seconds);
+  showReadings([]);
+  $('gps-status').textContent = `Capturing for ${seconds} s. Keep the phone still and this page visible. Every reading is kept.`;
+  session.watchId = navigator.geolocation.watchPosition(addReading, gpsError, {enableHighAccuracy: true, timeout: 20000, maximumAge: 0});
+  session.ticker = setInterval(() => {
+    if (!session) return;
+    const left = Math.max(0, Math.ceil((session.endsAt - Date.now()) / 1000));
+    $('capture-left').textContent = String(left);
+    if (left <= 0) finishSession();
+  }, 250);
+}
+function endSession() {
+  const s = session; session = null;
+  if (!s) return null;
+  if (s.watchId !== null) navigator.geolocation.clearWatch(s.watchId);
+  if (s.ticker) clearInterval(s.ticker);
+  $('capture-status').hidden = true; $('cancel-capture').hidden = true;
+  $('capture').disabled = false; $('record-perimeter').disabled = polygonClosed;
+  return s;
+}
+function cancelSession(message) {
+  if (!session) return;
+  endSession(); showReadings([]);
+  if (message) $('gps-status').textContent = message;
+}
+function finishSession() {
+  if (!session) return;
+  const s = endSession();
+  let summary;
+  try { summary = TankGeometry.summarizeReadings(s.readings, MIN_READINGS); }
+  catch (error) { showReadings(s.readings); $('gps-status').textContent = error.message + ' Nothing was stored; capture again.'; return; }
+  summary.seconds = s.seconds;
+  showReadings([]);
+  let warning = '';
+  if (s.kind === 'point') { fixes = [summary]; showFixes(); }
+  else {
+    if (polygonClosed) { $('gps-status').textContent = 'Polygon closed. Undo or clear before recording more vertices.'; return; }
+    const previous = fixes[fixes.length - 1];
+    if (previous && TankGeometry.distance(previous, summary) <= Math.max(3, previous.accuracy + summary.accuracy))
+      warning = ` Vertex ${fixes.length + 1} is within the jitter distance of vertex ${fixes.length}; move further before the next one.`;
+    fixes.push(summary); drawPolygon();
+  }
+  if (summary.low_count) warning += ` Only ${summary.n} readings arrived, fewer than the usual ${MIN_READINGS}; treat this position with caution.`;
+  $('gps-status').textContent = `Stored ${summary.n} readings over ${summary.seconds} s. Spread ${summary.spread_m.toFixed(1)} m, accuracy +/- ${summary.accuracy.toFixed(1)} m (the larger of the device median and twice the spread).${warning}`;
 }
 function drawPolygon() {
   const walking = gpsPathMode();
@@ -30,14 +146,15 @@ function drawPolygon() {
     if (walking && points.length) tankMap.fitBounds(latlngs,{maxZoom:19,padding:[24,24]});
   }
   $('record-perimeter').disabled = polygonClosed;
-  $('capture').disabled = polygonClosed;
+  $('capture').disabled = polygonClosed || !!session;
   $('save').textContent = walking ? (polygonClosed ? 'Save closed water area (tank)' : 'Save as-is (pipeline)') : 'Save asset to local queue';
   $('polygon-status').textContent = polygonClosed ? `Closed polygon: ${points.length} points. Ready to save as tank area.` :
     `${points.length} points. ${walking ? 'Save as-is for a pipeline, or Close polygon for a water area.' : 'Tap corners in boundary order, then close.'}`;
 }
 function resetLocation() {
+  cancelSession('');
   stopRecording(); fixes = []; corners = []; polygonClosed = false;
-  showFixes(); if (polygonMode() || gpsPathMode()) drawPolygon(); else if (cornerLayer) cornerLayer.clearLayers();
+  showReadings([]); showFixes(); if (polygonMode() || gpsPathMode()) drawPolygon(); else if (cornerLayer) cornerLayer.clearLayers();
 }
 function captureMode() {
   $('tank-mode').hidden = $('asset_type').value !== 'tank';
@@ -46,8 +163,8 @@ function captureMode() {
   $('walk-controls').hidden = !walking; $('tap-hint').hidden = walking;
   $('center-map').hidden = walking;
   $('capture').hidden = area && !walking; $('gps-status').hidden = area && !walking;
-  $('capture').textContent = walking ? 'Capture one GPS vertex' : 'Capture GPS position';
-  $('survey_method').replaceChildren(new Option(area && !walking ? 'digitized_from_map - tapped corners' : 'handheld_gps - phone GPS',area && !walking ? 'digitized_from_map' : 'handheld_gps'));
+  $('capture').textContent = walking ? 'Capture GPS vertex (20 s)' : 'Capture GPS position (60 s)';
+  syncMethod();
   if (area && !tankMap && window.L) {
     tankMap = L.map('tank-map').setView([13.6,79.403],18);
     cornerLayer = L.layerGroup().addTo(tankMap);
@@ -104,15 +221,16 @@ function recordFix(position) {
       if(!accepted.accepted) { $('gps-status').textContent=accepted.nearIndex===0 && fixes.length>=3 ? 'Near the first point. Pause and use Close polygon; no duplicate endpoint added.' : 'Nearby GPS fix skipped to reduce jitter. Keep walking or wait for better accuracy.';return; }
       fixes.push(fix); drawPolygon();
     } else { fixes=$('asset_type').value==='pipeline' ? [...fixes,fix] : [fix];showFixes(); }
-    $('gps-status').textContent=`GPS point recorded (+/- ${fix.accuracy.toFixed(1)} m). ${fix.accuracy>1 ? 'Above the 1 m QA threshold; it will be flagged.' : 'Device-reported accuracy only.'}`;
+    $('gps-status').textContent=`GPS point recorded (+/- ${fix.accuracy.toFixed(1)} m). ${fix.accuracy>10 ? 'Above the 10 m QA threshold; it will be flagged low_accuracy.' : 'Device-reported accuracy only.'}`;
   } catch(e) { $('gps-status').textContent=e.message; }
 }
 function gpsError(error) {
   stopRecording();
+  if (session) endSession();
   $('gps-status').textContent=({1:'Location permission denied. Enable it in browser settings.',2:'Position unavailable. Move outdoors and try again.',3:'GPS timed out. Try again.'})[error.code] || error.message;
 }
 $('record-perimeter').addEventListener('click',()=>{
-  if(!gpsPathMode() || !gpsAvailable() || watchId!==null) return;
+  if(!gpsPathMode() || !gpsAvailable() || watchId!==null || session) return;
   const generation=++gpsGeneration;
   $('record-perimeter').disabled=true; $('pause-perimeter').disabled=false; $('capture').disabled=true;
   $('gps-status').textContent='Recording perimeter. Keep this page visible while walking.';
@@ -120,7 +238,7 @@ $('record-perimeter').addEventListener('click',()=>{
 });
 $('pause-perimeter').addEventListener('click',()=>{stopRecording();$('gps-status').textContent='Paused. Check the points, undo, continue recording or close.';});
 document.addEventListener('visibilitychange',()=>{if(document.hidden && watchId!==null) { stopRecording();$('gps-status').textContent='Recording paused while the page was hidden. Resume before walking further.'; }});
-window.addEventListener('pagehide',stopRecording);
+window.addEventListener('pagehide',()=>{stopRecording();cancelSession('');});
 const status = (text, error = false) => { $('status').textContent = text; $('status').classList.toggle('error', error); };
 async function send(feature) {
   let response;
@@ -158,21 +276,15 @@ async function sync(retried = false) {
   catch (error) { status('Local storage error: ' + error.message + '. Export a backup if available.', true); }
   finally { $('sync').disabled = false; }
 }
-function showFixes() {
-  $('vertices').replaceChildren();
-  fixes.forEach((f, i) => { const li = document.createElement('li'); li.textContent = `${i+1}. ${f.lat.toFixed(6)}, ${f.lon.toFixed(6)} | +/- ${f.accuracy.toFixed(1)} m | ${new Date(f.timestamp).toLocaleTimeString()}`; $('vertices').append(li); });
-}
 $('asset_type').addEventListener('change', () => { resetLocation(); captureMode(); $('gps-status').textContent = 'Asset type changed. Capture a new position.'; });
+$('survey_method').addEventListener('change', () => { if ($('survey_method').disabled) return; methodChoice = $('survey_method').value; syncSourceNote(); });
 $('clear-location').addEventListener('click', () => { resetLocation(); $('gps-status').textContent = 'Positions cleared.'; });
 $('capture').addEventListener('click',()=>{
+  if(session) return;
   if(!gpsAvailable() || (polygonMode() && !gpsPathMode())) return;
-  const generation=++gpsGeneration;
-  $('capture').disabled=true; $('gps-status').textContent='Getting a fresh GPS position...';
-  navigator.geolocation.getCurrentPosition(p=>{
-    if(generation!==gpsGeneration) return;
-    recordFix(p); $('capture').disabled=false;
-  },e=>{if(generation===gpsGeneration) gpsError(e);},{enableHighAccuracy:true,timeout:20000,maximumAge:0});
+  startSession(gpsPathMode() ? 'vertex' : 'point');
 });
+$('cancel-capture').addEventListener('click',()=>cancelSession('Capture cancelled. No readings stored.'));
 $('record-form').addEventListener('submit', async event => {
   event.preventDefault();
   const walking = gpsPathMode();
@@ -194,10 +306,15 @@ $('record-form').addEventListener('submit', async event => {
     const day = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
     const asset_id = 'F-' + crypto.randomUUID();
     const optional = id => $(id).value.trim() || null;
-    const feature = {type:'Feature',id:asset_id,geometry:area?{type:'Polygon',coordinates:[ring]}:{type:pipeline?'LineString':'Point',coordinates:pipeline?fixes.map(f=>[f.lon,f.lat]):[fixes[0].lon,fixes[0].lat]},properties:{asset_id,asset_type:walking ? (area?'tank':'pipeline') : $('asset_type').value,survey_method:area && !walking?'digitized_from_map':'handheld_gps',accuracy_m:walking && area?gpsPolygon.accuracy_m:area?null:fixes.reduce((m,f)=>Math.max(m,f.accuracy),0),surveyed_at:day,surveyed_by:optional('surveyed_by'),material:optional('material'),diameter_mm:optional('diameter_mm')?Number($('diameter_mm').value):null,install_year:optional('install_year')?Number($('install_year').value):null,condition:optional('condition'),notes:optional('notes')}};
+    // Summary only: the readings themselves stay on this screen and are never uploaded.
+    const summaries = (area && !walking) ? [] : fixes.filter(f => Number.isInteger(f.n));
+    const n_readings = summaries.length ? Math.min(...summaries.map(f => f.n)) : null;
+    const spreads = summaries.map(f => f.spread_m).filter(v => typeof v === 'number');
+    const spread_m = spreads.length ? Math.max(...spreads) : null;
+    const feature = {type:'Feature',id:asset_id,geometry:area?{type:'Polygon',coordinates:[ring]}:{type:pipeline?'LineString':'Point',coordinates:pipeline?fixes.map(f=>[f.lon,f.lat]):[fixes[0].lon,fixes[0].lat]},properties:{asset_id,asset_type:walking ? (area?'tank':'pipeline') : $('asset_type').value,survey_method:methodValue(),source_note:optional('source_note'),accuracy_m:walking && area?gpsPolygon.accuracy_m:area?null:fixes.reduce((m,f)=>Math.max(m,f.accuracy),0),n_readings,spread_m,surveyed_at:day,surveyed_by:optional('surveyed_by'),material:optional('material'),diameter_mm:optional('diameter_mm')?Number($('diameter_mm').value):null,install_year:optional('install_year')?Number($('install_year').value):null,condition:optional('condition'),notes:optional('notes')}};
     await outbox.enqueue(feature);
     resetLocation(); $('gps-status').textContent = 'Saved. Capture the next asset.';
-    for (const id of ['material','diameter_mm','install_year','condition','notes']) $(id).value = '';
+    for (const id of ['material','diameter_mm','install_year','condition','notes','source_note']) $(id).value = '';
     status('Saved locally as ' + asset_id + '.'); await refresh();
     if (navigator.onLine) await sync();
   } catch (error) { status('Save failed: ' + error.message + '. Do not leave this page until you retry.', true); }
@@ -213,6 +330,7 @@ $('export').addEventListener('click', async () => {
 });
 window.addEventListener('online', () => {connection(); sync();});
 window.sync = sync;
+window.finishCapture = finishSession;   // test hook for scripts/smoke_*.py; not used by the field UI
 window.addEventListener('offline', connection);
 window.addEventListener('beforeinstallprompt', event => {event.preventDefault();installPrompt=event;$('install').hidden=false;});
 $('install').addEventListener('click', async () => { if(installPrompt){await installPrompt.prompt();installPrompt=null;$('install').hidden=true;} });

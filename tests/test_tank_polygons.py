@@ -72,7 +72,7 @@ def test_centroid_duplicates_point_and_different_ring_order():
 
 
 def test_attributes_old_and_accuracy_rules_unchanged_for_polygon():
-    a=normalize_asset({**props(),'material':None,'surveyed_at':'2020-01-01','accuracy_m':5},POLYGON)
+    a=normalize_asset({**props(),'material':None,'surveyed_at':'2020-01-01','accuracy_m':12},POLYGON)
     assert check_assets([a],date(2026,10,9))['T-area']==['missing_attributes','survey_old','low_accuracy']
 
 
