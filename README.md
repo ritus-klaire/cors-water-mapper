@@ -18,7 +18,7 @@ Points to remember:
 
 ## What a new user does
 
-1. Open the demo URL and log in. The map is at `/`, the field recorder at `/field` (linked in the header and the menu).
+1. Open the demo URL and log in. Evaluator login details are provided with the submission. The map is at `/`, the field recorder at `/field` (linked in the header and the menu).
 2. On `/field`, pick an asset type and fill **Surveyed by**. For a pipeline or a walked tank boundary choose **GPS path (open / closed area)**.
 3. **Capture GPS position (60 s)** records about one fix per second and keeps the median position. A GPS path adds a vertex as you walk; pause to review, undo the last point, or clear.
 4. Saving as-is makes a pipeline. Closing the path (3+ separated vertices, no crossing) and saving makes a tank area. A tank can also be a single point, or an area tapped on the map as a fallback.
@@ -49,7 +49,7 @@ QA runs after every ingest and on demand at `GET /qa/report`. Flags are server-d
 | Code | Rule (starting thresholds, in `backend/app/qa.py`) |
 |---|---|
 | `missing_attributes` | required attributes empty |
-| `survey_old` | surveyed more than 3 years ago |
+| `survey_old` | survey date missing, or more than 3 years ago |
 | `low_accuracy` | accuracy worse than 10 m, or missing |
 | `duplicate_point` | same asset type within 1 m (Point and tank centroid) |
 | `dangling_edge` | edge references a missing asset |
