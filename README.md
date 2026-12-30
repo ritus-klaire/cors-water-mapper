@@ -11,9 +11,6 @@ The bundled sample data is synthetic.
 
 **https://cors-water-mapper.onrender.com**
 
-Demo account for evaluators/organisers/guest: username `corsevaluator`, password `corsevaluator12`.
-Role assigned is of collector which allows to read the map and record from the field page.
-
 Points to remember:
 1. The app runs on a free host, so it sleeps after about 15 minutes idle. The first open can take up to a minute to wake. If the page looks stuck, wait a minute and reload once.
 2. The login box appears over the map on first load. Everything behind it needs a login; the page shells and `/docs` do not.
@@ -171,11 +168,11 @@ tests/              pytest suites and Node tests for the queue and geometry
 - Walked-perimeter tank capture is covered by automated browser runs with mocked GPS. A real outdoor walk of the final build has not been recorded, so treat polygon accuracy from a phone as unproven.
 - Point and pipeline capture, offline queue and sync were tested on a real Android phone.
 - Map-tapped tank corners are `digitized_from_map` with unknown accuracy, so they are flagged `low_accuracy` by design.
-- Only the field shell works offline. Tiles, the map page and background sync do not.
+- Only the field shell works offline. Tiles, the map page and background sync do not. Before clearing browser data, changing the app address or reinstalling, use **Export pending GeoJSON**. Anything still in the queue exists only on that phone.
 
 ## Licence and attribution
 
-MIT Licence, (c) 2026 Ritu K. The full text is in `LICENSE` at the repo root.
+MIT Licence, (c) 2026 Ritu K. The full text is in `LICENSE.txt` at the repo root.
 
 - Leaflet 1.9.4 is bundled under its BSD 2-Clause licence; the text is at `frontend/static/vendor/LEAFLET-LICENSE.txt`. The map page also loads Leaflet from the unpkg CDN.
 - Map tiles and OpenStreetMap-derived records: (c) OpenStreetMap contributors, available under the Open Database License (ODbL). Any database derived from them, including an exported GeoJSON of the imported tanks, is offered under ODbL. Field records collected with the app are the author's own and are not affected. The public tile server is a limited service with a usage policy, so no bulk or offline tile downloading.
